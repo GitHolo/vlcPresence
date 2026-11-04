@@ -25,15 +25,17 @@ def clean_movie_filename(raw_text):
     base, ext = os.path.splitext(raw_text)
     if ext.lower() in {".mkv", ".mp4", ".avi", ".mov", ".webm", ".flv", ".wmv"} | AUDIO_EXTENSIONS:
         raw_text = base
+
+    years = re.findall(r"(?<=\S)[\s._\-\(\[\{]+(19\d{2}|20[0-2]\d)\b", raw_text)
+    year = years[-1] if years else None
+
     text = re.sub(r"[\[\(\{].*?[\]\)\}]", " ", raw_text)
-    text = re.sub(r"[._\-]+", " ", text)
+    text = re.sub(r"[\s._\-]+", " ", text)
 
-    year_match = re.search(r"\b(19\d{2}|20\d{2})\b", text)
-    year = year_match.group(1) if year_match else None
-
+    year_part = rf"(?<=\S\s){year}|" if year else ""
     split_pattern = (
-        r"\b(19\d{2}|20\d{2}|S\d{1,2}E\d{1,2}|1080p|720p|2160p|4k|uhd|bluray|brrip|bdrip|"
-        r"web-dl|webrip|web|hdrip|dvdrip|x264|x265|h264|h265|hevc|aac|ac3|proper|repack|"
+        rf"\b({year_part}S\d{{1,2}}E\d{{1,2}}|1080p|720p|2160p|4k|uhd|bluray|brrip|bdrip|"
+        r"web\s?dl|webrip|hdrip|dvdrip|x264|x265|h264|h265|hevc|aac|ac3|proper|repack|"
         r"extended|remastered|unrated|directors cut)\b"
     )
     clean_title = re.split(split_pattern, text, maxsplit=1, flags=re.IGNORECASE)[0].strip()
@@ -46,9 +48,10 @@ def get_media_metadata(raw_title, filename, artist=None):
 
     _, ext = os.path.splitext(filename)
     is_audio = ext.lower() in AUDIO_EXTENSIONS
-    clean_title, year = clean_movie_filename(raw_title if not is_audio else filename)
+    clean_title, year = clean_movie_filename(raw_title)
 
     headers = {"User-Agent": "Mozilla/5.0"}
+    had_network_error = False
 
     # 1. Try IMDb
     if not is_audio:
@@ -65,8 +68,7 @@ def get_media_metadata(raw_title, filename, artist=None):
                         official_title = item.get("l", clean_title)
                         rel_year = item.get("y") or year
                         formatted_title = f"{official_title} ({rel_year})" if rel_year else official_title
-                        
-                        
+
                         poster = re.sub(r"\._V1_.*\.jpg$", "._V1_SX500.jpg", item["i"]["imageUrl"])
                         cast_info = item.get("s", "")
 
@@ -80,11 +82,13 @@ def get_media_metadata(raw_title, filename, artist=None):
                         print(f"[IMDb Match] {formatted_title}")
                         return result_data
         except Exception as e:
+            had_network_error = True
             print(f"[IMDb Warning] {e}")
 
     # 2. Fallback to iTunes
-    itunes_term = f"{artist} {raw_title}" if (is_audio and artist) else clean_title
+    itunes_term = f"{artist} {clean_title}" if (is_audio and artist) else clean_title
     media_type = "music" if is_audio else "movie"
+    art_url = DEFAULT_VLC_ICON
     try:
         res = requests.get(
             "https://itunes.apple.com/search",
@@ -95,30 +99,26 @@ def get_media_metadata(raw_title, filename, artist=None):
             results = res.json().get("results", [])
             if results and "artworkUrl100" in results[0]:
                 art_url = results[0]["artworkUrl100"].replace("100x100bb", "512x512bb")
-                result_data = {
-                    "title": raw_title if is_audio else (f"{clean_title} ({year})" if year else clean_title),
-                    "subtitle": f"by {artist}" if artist else "",
-                    "image": art_url,
-                    "is_audio": is_audio,
-                }
-                media_cache[cache_key] = result_data
-                print(f"[iTunes Match] {result_data['title']}")
-                return result_data
     except Exception as e:
+        had_network_error = True
         print(f"[iTunes Warning] {e}")
 
     # 3. Default Fallback if offline or unmatched
-    fallback_data = {
+    result_data = {
         "title": f"{clean_title} ({year})" if (year and not is_audio) else clean_title,
         "subtitle": f"by {artist}" if artist else "",
-        "image": DEFAULT_VLC_ICON,
+        "image": art_url,
         "is_audio": is_audio,
     }
-    media_cache[cache_key] = fallback_data
-    return fallback_data
+    if art_url != DEFAULT_VLC_ICON:
+        print(f"[iTunes Match] {result_data['title']}")
+    if art_url != DEFAULT_VLC_ICON or not had_network_error:
+        media_cache[cache_key] = result_data
+    return result_data
 
 # --- MAIN LOOP ---
 rpc = Presence(CLIENT_ID)
+presence_active = False
 
 def connect_discord():
     while True:
@@ -128,6 +128,16 @@ def connect_discord():
             break
         except Exception:
             time.sleep(5)
+
+def clear_presence():
+    global presence_active
+    if not presence_active:
+        return
+    try:
+        rpc.clear()
+    except Exception:
+        pass
+    presence_active = False
 
 connect_discord()
 print("Checking VLC on 127.0.0.1:8080...")
@@ -177,21 +187,24 @@ while True:
                     small_image=DEFAULT_VLC_ICON if has_custom_art else None,
                     small_text="VLC Media Player" if has_custom_art else None,
                 )
+                presence_active = True
                 print(f"[SUCCESS] {details} | {state_text} ({state})")
             else:
                 print("[VLC Connected] Idle/Stopped.")
-                rpc.clear()
+                clear_presence()
         elif res.status_code == 401:
             print("[ERROR 401] Wrong password! Check VLC_PASSWORD.")
-            rpc.clear()
+            clear_presence()
         else:
             print(f"[ERROR] VLC returned HTTP {res.status_code}")
-            rpc.clear()
+            clear_presence()
 
     except requests.exceptions.ConnectionError:
         print("[WAITING] Cannot reach VLC on 127.0.0.1:8080.")
-        rpc.clear()
+        clear_presence()
     except Exception as e:
         print(f"[ERROR] {e}")
+        presence_active = False
+        connect_discord()
 
     time.sleep(5)

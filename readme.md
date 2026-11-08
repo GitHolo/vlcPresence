@@ -23,7 +23,6 @@ pip install pypresence requests
 **3. passwords and config**
 the script looks for your vlc password in your environment variables.
 you can either set `VLC_PASSWORD` on your os, or just open `vlc.pyw` and hardcode the password you just made into the config section.
-if you hardcode it, just don't push it back to github. 
 
 **4. running it**
 if you want to test it with a terminal open, run `python vlc.pyw`

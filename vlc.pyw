@@ -10,7 +10,7 @@ from pypresence.types import ActivityType
 CLIENT_ID = "1554906001743024210"
 VLC_PASSWORD = os.getenv("VLC_PASSWORD", "YOUR_PASSWORD_HERE")  # Set this in VLC's web interface (Tools > Preferences > Show Settings: All > Interface > Main interfaces > Lua > Lua HTTP > Password)
 VLC_URL = "http://127.0.0.1:8080/requests/status.json"
-DEFAULT_VLC_ICON = "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e6/VLC_media_player.svg/512px-VLC_media_player.svg.png"
+DEFAULT_VLC_ICON = "vlc"
 
 AUDIO_EXTENSIONS = {".mp3", ".flac", ".wav", ".ogg", ".m4a", ".aac", ".opus", ".wma"}
 media_cache = {}

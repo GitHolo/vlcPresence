@@ -2,6 +2,8 @@
 
 this is a script that bridges vlc media player and discord. it pulls what you're currently watching or listening to through vlc's local web interface, strips out the junk from standard release filenames to find the actual title, grabs cover art from imdb or itunes, and pushes it to your discord profile.... if you want that... ykno nobody will care anyway right?
 
+![VLC Discord Rich Presence](img.png)
+
 ### setup
 
 **1. configure vlc**
